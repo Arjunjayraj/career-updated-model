@@ -1,0 +1,161 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'name', 'phone', 'location',
+          'currentRole', 'targetRole', 'experienceYears',
+          'skills', 'experienceSummary', 'education', 'languages',
+          'portfolioUrl', 'linkedinUrl', 'githubUrl', 'photoUrl',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'name', 'phone', 'location',
+          'currentRole', 'targetRole', 'experienceYears',
+          'skills', 'experienceSummary', 'education', 'languages',
+          'portfolioUrl', 'linkedinUrl', 'githubUrl', 'photoUrl',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isBoundedString(data.email, 3, 254)
+        && isBoundedString(data.name, 1, 120)
+        && isBoundedString(data.phone, 0, 40)
+        && isBoundedString(data.location, 0, 120)
+        && isBoundedString(data.currentRole, 0, 120)
+        && isBoundedString(data.targetRole, 0, 120)
+        && isBoundedString(data.experienceYears, 0, 60)
+        && isBoundedString(data.skills, 0, 1000)
+        && isBoundedString(data.experienceSummary, 0, 3000)
+        && isBoundedString(data.education, 0, 300)
+        && isBoundedString(data.languages, 0, 200)
+        && isBoundedString(data.portfolioUrl, 0, 300)
+        && isBoundedString(data.linkedinUrl, 0, 300)
+        && isBoundedString(data.githubUrl, 0, 300)
+        && isBoundedString(data.photoUrl, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceState(data) {
+      return data.keys().hasAll([
+          'uid', 'skills', 'roadmapRole', 'roadmapMonths',
+          'roadmapOverview', 'roadmapPhases', 'interviewHistory', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'skills', 'roadmapRole', 'roadmapMonths',
+          'roadmapOverview', 'roadmapPhases', 'interviewHistory', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.skills is list
+        && data.skills.size() <= 30
+        && (data.skills.size() == 0 || data.skills[0] is map)
+        && isBoundedString(data.roadmapRole, 0, 140)
+        && data.roadmapMonths is int
+        && data.roadmapMonths >= 1
+        && data.roadmapMonths <= 12
+        && isBoundedString(data.roadmapOverview, 0, 1000)
+        && data.roadmapPhases is list
+        && data.roadmapPhases.size() <= 12
+        && (data.roadmapPhases.size() == 0 || data.roadmapPhases[0] is map)
+        && data.interviewHistory is list
+        && data.interviewHistory.size() <= 20
+        && (data.interviewHistory.size() == 0 || data.interviewHistory[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection probe document (read-only ping)
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Private user profiles (PII strictly owner-only)
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'name', 'phone', 'location',
+          'currentRole', 'targetRole', 'experienceYears',
+          'skills', 'experienceSummary', 'education', 'languages',
+          'portfolioUrl', 'linkedinUrl', 'githubUrl', 'photoUrl',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // Synced workspace state per user
+      match /workspace/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if false;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'current'
+          && isValidWorkspaceState(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'current'
+          && isValidWorkspaceState(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'skills', 'roadmapRole', 'roadmapMonths',
+            'roadmapOverview', 'roadmapPhases', 'interviewHistory', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'current';
+      }
+    }
+  }
+}

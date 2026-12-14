@@ -1,0 +1,6 @@
+{
+  "name": "CareerPilot AI",
+  "description": "AI-powered career intelligence workspace featuring real-time ATS resume analysis, tailored resume generation, mock interview evaluation, career roadmaps, and skill gap analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

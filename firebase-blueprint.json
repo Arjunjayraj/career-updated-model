@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated CareerPilot AI user profile containing editable career metadata and contact links.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "User contact email address."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Full display name."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional contact phone number."
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "City or region."
+        },
+        "currentRole": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Current job title or role."
+        },
+        "targetRole": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Target career role."
+        },
+        "experienceYears": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Experience level or years range."
+        },
+        "skills": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Comma-separated summary of core skills."
+        },
+        "experienceSummary": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "Short summary of recent work impact and achievements."
+        },
+        "education": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Highest education degree and institution."
+        },
+        "languages": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Spoken languages and proficiency."
+        },
+        "portfolioUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Portfolio website URL."
+        },
+        "linkedinUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "LinkedIn profile URL."
+        },
+        "githubUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "GitHub profile URL."
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional HTTPS avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "name",
+        "phone",
+        "location",
+        "currentRole",
+        "targetRole",
+        "experienceYears",
+        "skills",
+        "experienceSummary",
+        "education",
+        "languages",
+        "portfolioUrl",
+        "linkedinUrl",
+        "githubUrl",
+        "photoUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceState": {
+      "title": "WorkspaceState",
+      "description": "Synced CareerPilot workspace state (skills, roadmap progress, and mock interview history) for the authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "skills": {
+          "type": "array",
+          "description": "Bounded list of up to 30 tracked skill metrics."
+        },
+        "roadmapRole": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Active roadmap role title."
+        },
+        "roadmapMonths": {
+          "type": "integer",
+          "description": "Timeframe in months (1-12)."
+        },
+        "roadmapOverview": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Roadmap overview summary."
+        },
+        "roadmapPhases": {
+          "type": "array",
+          "description": "Bounded list of up to 12 roadmap phases."
+        },
+        "interviewHistory": {
+          "type": "array",
+          "description": "Bounded list of up to 20 mock interview session summaries."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest workspace sync."
+        }
+      },
+      "required": [
+        "uid",
+        "skills",
+        "roadmapRole",
+        "roadmapMonths",
+        "roadmapOverview",
+        "roadmapPhases",
+        "interviewHistory",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user profile document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/workspace/{docId}": {
+      "schema": {
+        "$ref": "#/entities/WorkspaceState"
+      },
+      "description": "Synced workspace state document (docId='current') owned by userId."
+    }
+  }
+}

@@ -1,0 +1,91 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #f2fbf9;
+    background-image:
+      radial-gradient(900px circle at 12% 0%, rgba(13, 148, 136, 0.10), transparent 55%),
+      radial-gradient(800px circle at 88% 8%, rgba(14, 165, 233, 0.08), transparent 52%),
+      radial-gradient(700px circle at 72% 95%, rgba(249, 115, 22, 0.07), transparent 55%);
+    background-attachment: fixed;
+  }
+
+  html.dark body {
+    background-color: #061116;
+    background-image:
+      radial-gradient(950px circle at 14% 0%, rgba(20, 184, 166, 0.16), transparent 55%),
+      radial-gradient(820px circle at 88% 10%, rgba(16, 185, 129, 0.10), transparent 52%),
+      radial-gradient(720px circle at 75% 95%, rgba(249, 115, 22, 0.08), transparent 55%);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(13, 148, 136, 0.30);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(13, 148, 136, 0.52);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean ATS resume print output */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #ats-print-sheet,
+  #ats-print-sheet * {
+    visibility: visible;
+  }
+  #ats-print-sheet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 0.5in;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+}
