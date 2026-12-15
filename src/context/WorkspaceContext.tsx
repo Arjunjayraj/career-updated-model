@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
+  ensureFirebaseInitialized,
   isFirebaseConfigured,
   loadOrCreateUserProfile,
   loadWorkspaceFromFirestore,
@@ -212,6 +213,7 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const [firebaseConfigured, setFirebaseConfigured] = useState(isFirebaseConfigured);
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [emailVerified, setEmailVerified] = useState(false);
@@ -321,27 +323,42 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
-      setAuthReady(true);
-      setProfileLoading(false);
-      return;
-    }
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
 
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setAuthUser(user);
-      setEmailVerified(Boolean(user?.emailVerified));
-      setAuthReady(true);
+    async function initAuth() {
+      const ready = await ensureFirebaseInitialized();
+      if (cancelled) return;
 
-      if (!user || !user.emailVerified) {
-        hydratedUidRef.current = null;
+      setFirebaseConfigured(ready);
+      if (!ready || !auth) {
+        setAuthReady(true);
         setProfileLoading(false);
         return;
       }
 
-      await hydrateUserWorkspace(user);
-    });
+      unsubscribe = onAuthStateChanged(auth, async (user) => {
+        if (cancelled) return;
+        setAuthUser(user);
+        setEmailVerified(Boolean(user?.emailVerified));
+        setAuthReady(true);
 
-    return unsubscribe;
+        if (!user || !user.emailVerified) {
+          hydratedUidRef.current = null;
+          setProfileLoading(false);
+          return;
+        }
+
+        await hydrateUserWorkspace(user);
+      });
+    }
+
+    void initAuth();
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -631,7 +648,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   return (
     <WorkspaceContext.Provider
       value={{
-        firebaseConfigured: isFirebaseConfigured,
+        firebaseConfigured,
         authReady,
         authUser,
         emailVerified,

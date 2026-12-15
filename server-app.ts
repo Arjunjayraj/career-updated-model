@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import multer from 'multer';
 import mammoth from 'mammoth';
@@ -11,9 +13,58 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
+function cleanEnvValue(raw: string | undefined): string {
+  return (raw ?? '').trim().replace(/^['"]|['"]$/g, '').trim();
+}
+
 function getCleanedGeminiApiKey(): string {
-  const raw = process.env.GEMINI_API_KEY ?? '';
-  return raw.trim().replace(/^['"]|['"]$/g, '').trim();
+  return cleanEnvValue(process.env.GEMINI_API_KEY);
+}
+
+function getRuntimeFirebaseConfig() {
+  let fileConfig: Record<string, string | undefined> = {};
+  try {
+    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      fileConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as Record<string, string | undefined>;
+    }
+  } catch {
+    // ignore missing or unreadable local config file
+  }
+
+  const apiKey =
+    cleanEnvValue(process.env.VITE_FIREBASE_API_KEY) ||
+    cleanEnvValue(process.env.FIREBASE_API_KEY) ||
+    cleanEnvValue(fileConfig.apiKey);
+
+  return {
+    configured: Boolean(apiKey),
+    apiKey,
+    authDomain:
+      cleanEnvValue(process.env.VITE_FIREBASE_AUTH_DOMAIN) ||
+      cleanEnvValue(fileConfig.authDomain) ||
+      'gen-lang-client-0542674746.firebaseapp.com',
+    projectId:
+      cleanEnvValue(process.env.VITE_FIREBASE_PROJECT_ID) ||
+      cleanEnvValue(fileConfig.projectId) ||
+      'gen-lang-client-0542674746',
+    storageBucket:
+      cleanEnvValue(process.env.VITE_FIREBASE_STORAGE_BUCKET) ||
+      cleanEnvValue(fileConfig.storageBucket) ||
+      'gen-lang-client-0542674746.firebasestorage.app',
+    messagingSenderId:
+      cleanEnvValue(process.env.VITE_FIREBASE_MESSAGING_SENDER_ID) ||
+      cleanEnvValue(fileConfig.messagingSenderId) ||
+      '161638084763',
+    appId:
+      cleanEnvValue(process.env.VITE_FIREBASE_APP_ID) ||
+      cleanEnvValue(fileConfig.appId) ||
+      '1:161638084763:web:d3804f65e1305e2a13563e',
+    firestoreDatabaseId:
+      cleanEnvValue(process.env.VITE_FIREBASE_DATABASE_ID) ||
+      cleanEnvValue(fileConfig.firestoreDatabaseId) ||
+      'ai-studio-careerpilotai-0397542b-28f3-4143-a940-b85aac575024',
+  };
 }
 
 function getAiClient(): GoogleGenAI {
@@ -205,7 +256,13 @@ export function createApiApp(): express.Express {
       ok: true,
       model: MODEL_NAME,
       configured: Boolean(getCleanedGeminiApiKey()),
+      firebaseConfigured: getRuntimeFirebaseConfig().configured,
     });
+  });
+
+  router.get('/firebase-config', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getRuntimeFirebaseConfig());
   });
 
   /* ---------------- STREAMING AI CAREER COACH ---------------- */

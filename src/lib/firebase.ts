@@ -74,37 +74,84 @@ const firebaseConfig: FirebaseAppletConfig = {
     'ai-studio-careerpilotai-0397542b-28f3-4143-a940-b85aac575024',
 };
 
-export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey);
+export let isFirebaseConfigured = Boolean(firebaseConfig.apiKey);
 
-if (!isFirebaseConfigured) {
-  console.error(
-    'Firebase API key is missing. Set VITE_FIREBASE_API_KEY in your environment variables (e.g. Netlify Site configuration > Environment variables) and trigger a fresh deploy.'
-  );
-}
+let app: FirebaseApp | null = null;
+export let db: Firestore | null = null;
+export let auth: Auth | null = null;
 
-const app: FirebaseApp | null = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
-
-function createFirestoreClient(firebaseApp: FirebaseApp): Firestore {
+function createFirestoreClient(firebaseApp: FirebaseApp, databaseId?: string): Firestore {
   try {
-    return firebaseConfig.firestoreDatabaseId
+    return databaseId
       ? initializeFirestore(
           firebaseApp,
           { experimentalForceLongPolling: true },
-          firebaseConfig.firestoreDatabaseId
+          databaseId
         )
       : initializeFirestore(firebaseApp, { experimentalForceLongPolling: true });
   } catch {
-    return firebaseConfig.firestoreDatabaseId
-      ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
+    return databaseId
+      ? getFirestore(firebaseApp, databaseId)
       : getFirestore(firebaseApp);
   }
 }
 
-export const db: Firestore | null = app ? createFirestoreClient(app) : null;
-export const auth: Auth | null = app ? getAuth(app) : null;
-if (auth) {
-  auth.useDeviceLanguage();
+function initializeFirebaseClients(config: FirebaseAppletConfig): boolean {
+  if (!config.apiKey) return false;
+  if (!app) {
+    app = initializeApp(config);
+    db = createFirestoreClient(app, config.firestoreDatabaseId);
+    auth = getAuth(app);
+    auth.useDeviceLanguage();
+    isFirebaseConfigured = true;
+    void testConnection();
+  }
+  return true;
 }
+
+if (firebaseConfig.apiKey) {
+  initializeFirebaseClients(firebaseConfig);
+}
+
+let runtimeInitPromise: Promise<boolean> | null = null;
+
+export async function ensureFirebaseInitialized(): Promise<boolean> {
+  if (isFirebaseConfigured && auth && db) {
+    return true;
+  }
+  if (runtimeInitPromise) {
+    return runtimeInitPromise;
+  }
+
+  runtimeInitPromise = (async () => {
+    try {
+      const res = await fetch('/api/firebase-config', { cache: 'no-store' });
+      if (!res.ok) return false;
+      const data = (await res.json()) as Partial<FirebaseAppletConfig> & { configured?: boolean };
+      const apiKey = cleanEnv(data.apiKey);
+      if (!apiKey) return false;
+
+      return initializeFirebaseClients({
+        apiKey,
+        authDomain: cleanEnv(data.authDomain) || firebaseConfig.authDomain,
+        projectId: cleanEnv(data.projectId) || firebaseConfig.projectId,
+        storageBucket: cleanEnv(data.storageBucket) || firebaseConfig.storageBucket,
+        messagingSenderId: cleanEnv(data.messagingSenderId) || firebaseConfig.messagingSenderId,
+        appId: cleanEnv(data.appId) || firebaseConfig.appId,
+        firestoreDatabaseId: cleanEnv(data.firestoreDatabaseId) || firebaseConfig.firestoreDatabaseId,
+      });
+    } catch {
+      return false;
+    } finally {
+      if (!isFirebaseConfigured) {
+        runtimeInitPromise = null;
+      }
+    }
+  })();
+
+  return runtimeInitPromise;
+}
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
