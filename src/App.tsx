@@ -82,7 +82,7 @@ function AuthGate() {
               </code>{' '}
               (from Firebase Console → Project{' '}
               <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">
-                gen-lang-client-0542674746
+                careerpilot-fa17f
               </code>{' '}
               → Project settings → Web API Key) and{' '}
               <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">

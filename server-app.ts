@@ -43,27 +43,27 @@ function getRuntimeFirebaseConfig() {
     authDomain:
       cleanEnvValue(process.env.VITE_FIREBASE_AUTH_DOMAIN) ||
       cleanEnvValue(fileConfig.authDomain) ||
-      'gen-lang-client-0542674746.firebaseapp.com',
+      'careerpilot-fa17f.firebaseapp.com',
     projectId:
       cleanEnvValue(process.env.VITE_FIREBASE_PROJECT_ID) ||
       cleanEnvValue(fileConfig.projectId) ||
-      'gen-lang-client-0542674746',
+      'careerpilot-fa17f',
     storageBucket:
       cleanEnvValue(process.env.VITE_FIREBASE_STORAGE_BUCKET) ||
       cleanEnvValue(fileConfig.storageBucket) ||
-      'gen-lang-client-0542674746.firebasestorage.app',
+      'careerpilot-fa17f.firebasestorage.app',
     messagingSenderId:
       cleanEnvValue(process.env.VITE_FIREBASE_MESSAGING_SENDER_ID) ||
       cleanEnvValue(fileConfig.messagingSenderId) ||
-      '161638084763',
+      '1040577925558',
     appId:
       cleanEnvValue(process.env.VITE_FIREBASE_APP_ID) ||
       cleanEnvValue(fileConfig.appId) ||
-      '1:161638084763:web:d3804f65e1305e2a13563e',
+      '1:1040577925558:web:b59fd017c50042ba17f117',
     firestoreDatabaseId:
       cleanEnvValue(process.env.VITE_FIREBASE_DATABASE_ID) ||
       cleanEnvValue(fileConfig.firestoreDatabaseId) ||
-      'ai-studio-careerpilotai-0397542b-28f3-4143-a940-b85aac575024',
+      'ai-studio-66caeea6-a0ab-417f-bc11-f4ba8dd17a46',
   };
 }
 
