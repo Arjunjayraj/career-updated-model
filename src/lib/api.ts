@@ -30,7 +30,6 @@ export async function streamCareerChat(params: {
     atsScore?: number | null;
   };
   onChunk: (chunkText: string) => void;
-  onThinking?: (thinkingText: string) => void;
 }): Promise<void> {
   const res = await fetch('/api/chat', {
     method: 'POST',
@@ -62,15 +61,11 @@ export async function streamCareerChat(params: {
       if (!payload || payload === '[DONE]') continue;
       const parsed = JSON.parse(payload) as {
         text?: string;
-        thinking?: string;
         error?: string;
         done?: boolean;
       };
       if (parsed.error) {
         throw new Error(parsed.error);
-      }
-      if (parsed.thinking && params.onThinking) {
-        params.onThinking(parsed.thinking);
       }
       if (parsed.text) {
         params.onChunk(parsed.text);

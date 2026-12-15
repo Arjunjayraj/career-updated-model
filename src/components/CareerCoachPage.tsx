@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
-import { AlertCircle, ArrowUp, Brain, ChevronDown, Loader2, MessageSquare, RotateCcw } from 'lucide-react';
+import { AlertCircle, ArrowUp, Loader2, MessageSquare, RotateCcw } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { streamCareerChat } from '../lib/api';
 import { FEATURE_IMAGES, FeatureVisual } from './FeatureVisual';
@@ -68,15 +68,6 @@ export function CareerCoachPage() {
           skills: profile.skills,
           atsScore: resumeAnalysis?.atsScore ?? null,
         },
-        onThinking: (thinkingText) => {
-          setChatMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? { ...m, thinking: (m.thinking || '') + thinkingText }
-                : m
-            )
-          );
-        },
         onChunk: (chunkText) => {
           setChatMessages((prev) =>
             prev.map((m) =>
@@ -89,9 +80,7 @@ export function CareerCoachPage() {
       const msg = err instanceof Error ? err.message : 'Failed to receive coach response.';
       setError(msg);
       setChatMessages((prev) =>
-        prev.filter(
-          (m) => m.id !== assistantId || m.content.length > 0 || (m.thinking?.length ?? 0) > 0
-        )
+        prev.filter((m) => m.id !== assistantId || m.content.length > 0)
       );
     } finally {
       setStreaming(false);
@@ -160,34 +149,15 @@ export function CareerCoachPage() {
             >
               {msg.role === 'user' ? (
                 <p className="whitespace-pre-wrap">{msg.content}</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {msg.thinking && (
-                    <details className="group rounded-xl border border-teal-200/70 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/60 px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
-                      <summary className="cursor-pointer list-none flex items-center justify-between gap-2 font-medium text-teal-700 dark:text-teal-300 select-none">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Brain className="w-3.5 h-3.5" />
-                          <span>Reasoning</span>
-                        </span>
-                        <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
-                      </summary>
-                      <p className="mt-2 pt-2 border-t border-teal-100 dark:border-slate-800 whitespace-pre-wrap leading-relaxed text-[11px] text-slate-500 dark:text-slate-400">
-                        {msg.thinking}
-                      </p>
-                    </details>
-                  )}
-
-                  {msg.content ? (
-                    <div className="space-y-2 [&>h1]:font-display [&>h1]:text-base [&>h1]:font-bold [&>h2]:font-display [&>h2]:text-sm [&>h2]:font-bold [&>h3]:font-semibold [&>ul]:list-disc [&>ul]:pl-5 [&>ol]:list-decimal [&>ol]:pl-5 [&>p]:leading-relaxed [&_strong]:font-semibold [&_code]:font-mono [&_code]:text-xs [&_code]:bg-slate-200/70 dark:[&_code]:bg-slate-800 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded">
-                      <Markdown>{msg.content}</Markdown>
-                    </div>
-                  ) : (
-                    <span className="inline-flex items-center gap-2 text-xs text-slate-500">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>{msg.thinking ? 'Drafting response...' : 'Thinking...'}</span>
-                    </span>
-                  )}
+              ) : msg.content ? (
+                <div className="space-y-2 [&>h1]:font-display [&>h1]:text-base [&>h1]:font-bold [&>h2]:font-display [&>h2]:text-sm [&>h2]:font-bold [&>h3]:font-semibold [&>ul]:list-disc [&>ul]:pl-5 [&>ol]:list-decimal [&>ol]:pl-5 [&>p]:leading-relaxed [&_strong]:font-semibold [&_code]:font-mono [&_code]:text-xs [&_code]:bg-slate-200/70 dark:[&_code]:bg-slate-800 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded">
+                  <Markdown>{msg.content}</Markdown>
                 </div>
+              ) : (
+                <span className="inline-flex items-center gap-2 text-xs text-slate-500">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Thinking...</span>
+                </span>
               )}
             </div>
           </div>

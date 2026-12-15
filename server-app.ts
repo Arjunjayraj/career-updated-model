@@ -5,38 +5,22 @@ import { GoogleGenAI, Type, type GenerateContentResponse } from '@google/genai';
 
 const MODEL_NAME = 'gemini-3.5-flash-lite';
 const MODEL_CANDIDATES = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
-const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
-const NVIDIA_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
-const IS_SERVERLESS = Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY);
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-function getCleanedNvidiaApiKey(): string {
-  const raw = process.env.NVIDIA_API_KEY ?? '';
-  return raw.trim().replace(/^['"]|['"]$/g, '').trim();
-}
-
 function getCleanedGeminiApiKey(): string {
   const raw = process.env.GEMINI_API_KEY ?? '';
   return raw.trim().replace(/^['"]|['"]$/g, '').trim();
-}
-
-function hasNvidiaProvider(): boolean {
-  return Boolean(getCleanedNvidiaApiKey());
-}
-
-function hasGeminiProvider(): boolean {
-  return Boolean(getCleanedGeminiApiKey());
 }
 
 function getAiClient(): GoogleGenAI {
   const apiKey = getCleanedGeminiApiKey();
   if (!apiKey) {
     throw new Error(
-      'AI provider key is not configured. Add NVIDIA_API_KEY or GEMINI_API_KEY in Netlify Environment variables (or Settings > Secrets) and redeploy.'
+      'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Netlify Environment variables (or Settings > Secrets) and redeploy.'
     );
   }
   return new GoogleGenAI({
@@ -47,212 +31,6 @@ function getAiClient(): GoogleGenAI {
       },
     },
   });
-}
-
-type NvidiaChatMessage = {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-};
-
-async function withNvidiaRetry<T>(operation: () => Promise<T>, maxRetries = 1): Promise<T> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await operation();
-    } catch (err) {
-      lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      const isTransient =
-        msg.includes('NVIDIA_UNAVAILABLE') ||
-        msg.includes('502') ||
-        msg.includes('503') ||
-        msg.includes('504') ||
-        msg.includes('ECONNRESET') ||
-        msg.includes('ETIMEDOUT');
-      if (!isTransient || attempt === maxRetries) {
-        throw err;
-      }
-      const delayMs = 500 * Math.pow(2, attempt);
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
-  }
-  throw lastErr;
-}
-
-function throwNvidiaHttpError(status: number, bodyText: string): never {
-  let detail = bodyText;
-  try {
-    const parsed = JSON.parse(bodyText) as {
-      error?: { message?: string } | string;
-      detail?: string;
-      message?: string;
-    };
-    if (typeof parsed.error === 'string') {
-      detail = parsed.error;
-    } else if (parsed.error?.message) {
-      detail = parsed.error.message;
-    } else if (parsed.detail) {
-      detail = parsed.detail;
-    } else if (parsed.message) {
-      detail = parsed.message;
-    }
-  } catch {
-    // keep raw text
-  }
-
-  if (status === 401 || status === 403) {
-    throw new Error(`NVIDIA_API_KEY_INVALID (${status}): ${detail || 'Unauthorized'}`);
-  }
-  if (status === 429) {
-    throw new Error(`NVIDIA_RATE_LIMIT (429): ${detail || 'Rate limit exceeded'}`);
-  }
-  if (status === 502 || status === 503 || status === 504) {
-    throw new Error(`NVIDIA_UNAVAILABLE (${status}): ${detail || 'Service temporarily unavailable'}`);
-  }
-  throw new Error(`NVIDIA API error (${status}): ${detail || 'Request failed'}`);
-}
-
-async function streamNvidiaChat(params: {
-  messages: NvidiaChatMessage[];
-  res: Response;
-}): Promise<void> {
-  const apiKey = getCleanedNvidiaApiKey();
-  if (!apiKey) {
-    throw new Error('NVIDIA_API_KEY is not configured.');
-  }
-
-  const upstream = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    signal: AbortSignal.timeout(IS_SERVERLESS ? 24000 : 60000),
-    body: JSON.stringify({
-      model: NVIDIA_MODEL,
-      messages: params.messages,
-      temperature: IS_SERVERLESS ? 0.7 : 1,
-      top_p: 0.95,
-      max_tokens: IS_SERVERLESS ? 1536 : 16384,
-      chat_template_kwargs: { enable_thinking: !IS_SERVERLESS },
-      stream: true,
-    }),
-  });
-
-  if (!upstream.ok) {
-    const errBody = await upstream.text().catch(() => '');
-    throwNvidiaHttpError(upstream.status, errBody);
-  }
-
-  if (!upstream.body) {
-    throw new Error('Empty response stream from NVIDIA API.');
-  }
-
-  params.res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  params.res.setHeader('Cache-Control', 'no-cache, no-transform');
-  params.res.setHeader('Connection', 'keep-alive');
-
-  const reader = upstream.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  const processLine = (rawLine: string) => {
-    const line = rawLine.trim();
-    if (!line || line.startsWith(':')) return;
-    if (!line.startsWith('data:')) return;
-    const payload = line.slice(5).trim();
-    if (!payload || payload === '[DONE]') return;
-
-    let chunk: {
-      choices?: Array<{
-        delta?: {
-          content?: string | null;
-          reasoning_content?: string | null;
-        };
-      }>;
-    };
-    try {
-      chunk = JSON.parse(payload);
-    } catch {
-      return;
-    }
-
-    const delta = chunk.choices?.[0]?.delta;
-    if (!delta) return;
-
-    if (delta.reasoning_content) {
-      params.res.write(`data: ${JSON.stringify({ thinking: delta.reasoning_content })}\n\n`);
-    }
-    if (delta.content !== undefined && delta.content !== null && delta.content !== '') {
-      params.res.write(`data: ${JSON.stringify({ text: delta.content })}\n\n`);
-    }
-  };
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() ?? '';
-    for (const line of lines) {
-      processLine(line);
-    }
-  }
-
-  if (buffer.trim()) {
-    processLine(buffer);
-  }
-
-  params.res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-  params.res.end();
-}
-
-async function generateNvidiaJson<T>(prompt: string, context: string): Promise<T> {
-  const apiKey = getCleanedNvidiaApiKey();
-  if (!apiKey) {
-    throw new Error('NVIDIA_API_KEY is not configured.');
-  }
-
-  const content = await withNvidiaRetry(async () => {
-    const upstream = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(24000),
-      body: JSON.stringify({
-        model: NVIDIA_MODEL,
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You are a strict JSON API generator. Output ONLY one valid JSON object matching the exact requested schema. Never include markdown code fences, commentary, or trailing text.',
-          },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.4,
-        top_p: 0.95,
-        max_tokens: 4096,
-        chat_template_kwargs: { enable_thinking: false },
-        stream: false,
-      }),
-    });
-
-    if (!upstream.ok) {
-      const errBody = await upstream.text().catch(() => '');
-      throwNvidiaHttpError(upstream.status, errBody);
-    }
-
-    const data = (await upstream.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
-    };
-    return data.choices?.[0]?.message?.content ?? undefined;
-  });
-
-  return safeParseJson<T>(content, context);
 }
 
 async function withGeminiRetry<T>(operation: () => Promise<T>, maxRetries = 2): Promise<T> {
@@ -348,23 +126,9 @@ function formatApiError(
   let status = 500;
   let message = extractReadableErrorMessage(rawMessage, fallbackMessage);
 
-  if (
-    rawMessage.includes('AI provider key is not configured') ||
-    rawMessage.includes('GEMINI_API_KEY is not configured') ||
-    rawMessage.includes('NVIDIA_API_KEY is not configured')
-  ) {
+  if (rawMessage.includes('GEMINI_API_KEY is not configured')) {
     status = 400;
     message = rawMessage;
-  } else if (rawMessage.includes('NVIDIA_API_KEY_INVALID')) {
-    status = 400;
-    message =
-      'NVIDIA API key is invalid or unauthorized. In Netlify Environment variables, verify NVIDIA_API_KEY (no quotes, Functions scope enabled) and redeploy.';
-  } else if (rawMessage.includes('NVIDIA_RATE_LIMIT')) {
-    status = 429;
-    message = 'NVIDIA API rate limit reached. Please wait a moment and try again.';
-  } else if (rawMessage.includes('NVIDIA_UNAVAILABLE')) {
-    status = 503;
-    message = 'NVIDIA Nemotron service is temporarily busy. Please try again in a few moments.';
   } else if (
     rawMessage.includes('API_KEY_INVALID') ||
     rawMessage.toLowerCase().includes('api key not valid')
@@ -413,8 +177,7 @@ function safeParseJson<T>(raw: string | undefined, context: string): T {
   if (!raw) {
     throw new Error(`Empty response received while generating ${context}.`);
   }
-  const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  const cleaned = withoutThink.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim();
+  const cleaned = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim();
   try {
     return JSON.parse(cleaned) as T;
   } catch {
@@ -438,12 +201,10 @@ export function createApiApp(): express.Express {
   const router = express.Router();
 
   router.get('/health', (_req: Request, res: Response) => {
-    const useNvidia = hasNvidiaProvider();
     res.json({
       ok: true,
-      provider: useNvidia ? 'nvidia' : 'gemini',
-      model: useNvidia ? NVIDIA_MODEL : MODEL_NAME,
-      configured: useNvidia || hasGeminiProvider(),
+      model: MODEL_NAME,
+      configured: Boolean(getCleanedGeminiApiKey()),
     });
   });
 
@@ -484,19 +245,6 @@ Guidelines:
       const validHistory = history
         .filter((turn) => typeof turn.content === 'string' && turn.content.trim().length > 0)
         .slice(-10);
-
-      if (hasNvidiaProvider()) {
-        const messages: NvidiaChatMessage[] = [
-          { role: 'system', content: systemInstruction },
-          ...validHistory.map((turn) => ({
-            role: (turn.role === 'assistant' ? 'assistant' : 'user') as 'assistant' | 'user',
-            content: turn.content,
-          })),
-          { role: 'user', content: message.trim() },
-        ];
-        await streamNvidiaChat({ messages, res });
-        return;
-      }
 
       const ai = getAiClient();
       const contents = [
@@ -599,43 +347,6 @@ Scoring rules:
             return;
           }
         }
-      }
-
-      if (isPdfUpload && !hasGeminiProvider()) {
-        res.status(400).json({
-          error:
-            'Binary PDF scanning requires GEMINI_API_KEY, or you can upload a .docx / .txt file or paste your resume text to analyze with NVIDIA Nemotron.',
-        });
-        return;
-      }
-
-      if (hasNvidiaProvider() && !isPdfUpload) {
-        const nvidiaPrompt = `${promptHeader}
-
-Resume Content:
-${extractedText}
-
-Return ONLY a valid JSON object with these exact fields:
-{
-  "atsScore": number (0-100 integer),
-  "keywordMatchPct": number (0-100 integer),
-  "impactScore": number (0-100 integer),
-  "formattingScore": number (0-100 integer),
-  "detectedRole": string,
-  "summary": string,
-  "strengths": string[],
-  "weaknesses": string[],
-  "missingTechnicalSkills": string[],
-  "missingSoftSkills": string[],
-  "formattingIssues": string[],
-  "bulletRewrites": [{ "original": string, "improved": string, "rationale": string }],
-  "improvedSummary": string,
-  "recommendedRoles": string[],
-  "finalVerdict": string
-}`;
-        const parsed = await generateNvidiaJson(nvidiaPrompt, 'resume analysis');
-        res.json(parsed);
-        return;
       }
 
       const ai = getAiClient();
@@ -742,30 +453,6 @@ Instructions:
 - Rewrite the professional summary and experience bullets to highlight impact, strong action verbs, and relevant keywords for "${targetRole || profile?.targetRole || 'the target role'}".
 - Organize technical and domain skills into 2-4 crisp skillGroups.
 - Keep bullets concise, scannable, and metric-oriented.`;
-
-      if (hasNvidiaProvider()) {
-        const nvidiaPrompt = `${prompt}
-
-Return ONLY a valid JSON object with these exact fields:
-{
-  "fullName": string,
-  "headline": string,
-  "email": string,
-  "phone": string,
-  "location": string,
-  "linkedin": string,
-  "portfolio": string,
-  "summary": string,
-  "skillGroups": [{ "category": string, "items": string[] }],
-  "experience": [{ "role": string, "company": string, "period": string, "bullets": string[] }],
-  "projects": [{ "name": string, "stack": string, "impact": string }],
-  "education": [{ "degree": string, "institution": string, "period": string }],
-  "certifications": string[]
-}`;
-        const parsed = await generateNvidiaJson(nvidiaPrompt, 'tailored resume');
-        res.json(parsed);
-        return;
-      }
 
       const ai = getAiClient();
       const response = await withModelFallback((model, signal) =>
@@ -893,27 +580,6 @@ Requirements:
 - recommendedPivots: 3 adjacent high-fit roles with concise tags and rationale.
 - highDemandSkills: 6 concrete skills needed for ${targetRole.trim()} with importance ('Critical' | 'High' | 'Supporting') and a practical 2-sentence learningGuide.`;
 
-      if (hasNvidiaProvider()) {
-        const nvidiaPrompt = `${prompt}
-
-Return ONLY a valid JSON object with these exact fields:
-{
-  "targetRole": string,
-  "matchPct": number (0-100 integer),
-  "summary": string,
-  "ladder": [{ "stage": string, "title": string, "yearsRange": string, "focus": string }],
-  "salaryRange": string,
-  "marketDemand": string,
-  "openPositionsEstimate": string,
-  "topCertifications": string[],
-  "recommendedPivots": [{ "title": string, "tags": string, "matchPct": number, "reason": string }],
-  "highDemandSkills": [{ "name": string, "category": string, "importance": "Critical" | "High" | "Supporting", "learningGuide": string }]
-}`;
-        const parsed = await generateNvidiaJson(nvidiaPrompt, 'career intelligence');
-        res.json(parsed);
-        return;
-      }
-
       const ai = getAiClient();
       const response = await withModelFallback((model, signal) =>
         ai.models.generateContent({
@@ -1023,29 +689,6 @@ Generate exactly ${months} sequential phases (one per month). Each phase must in
 - resources (2–3 specific official docs, courses, or books)
 - capstoneProject (1 practical hands-on portfolio project)`;
 
-      if (hasNvidiaProvider()) {
-        const nvidiaPrompt = `${prompt}
-
-Return ONLY a valid JSON object with these exact fields:
-{
-  "roleTitle": string,
-  "timeframeMonths": number (integer),
-  "overview": string,
-  "phases": [{
-    "phaseNumber": number (integer),
-    "title": string,
-    "durationLabel": string,
-    "focus": string,
-    "deliverables": string[],
-    "resources": string[],
-    "capstoneProject": string
-  }]
-}`;
-        const parsed = await generateNvidiaJson(nvidiaPrompt, 'career roadmap');
-        res.json(parsed);
-        return;
-      }
-
       const ai = getAiClient();
       const response = await withModelFallback((model, signal) =>
         ai.models.generateContent({
@@ -1124,18 +767,6 @@ Interview focus: ${focusType}.
 Each question should test practical depth, architectural reasoning, or behavioral problem-solving.
 Provide a concise category label and a 1-sentence interview hint for each question.`;
 
-      if (hasNvidiaProvider()) {
-        const nvidiaPrompt = `${prompt}
-
-Return ONLY a valid JSON object with these exact fields:
-{
-  "questions": [{ "id": string, "question": string, "category": string, "hint": string }]
-}`;
-        const parsed = await generateNvidiaJson(nvidiaPrompt, 'interview questions');
-        res.json(parsed);
-        return;
-      }
-
       const ai = getAiClient();
       const response = await withModelFallback((model, signal) =>
         ai.models.generateContent({
@@ -1204,23 +835,6 @@ Evaluate strictly on technical accuracy, clarity, trade-off awareness, and concr
 - feedback: 2–3 sentences of direct coaching.
 - idealAnswer: a concise, high-bar model answer (3–5 sentences).`;
 
-      if (hasNvidiaProvider()) {
-        const nvidiaPrompt = `${prompt}
-
-Return ONLY a valid JSON object with these exact fields:
-{
-  "score": number (0-10 integer),
-  "verdict": string,
-  "strengths": string[],
-  "improvements": string[],
-  "feedback": string,
-  "idealAnswer": string
-}`;
-        const parsed = await generateNvidiaJson(nvidiaPrompt, 'interview evaluation');
-        res.json(parsed);
-        return;
-      }
-
       const ai = getAiClient();
       const response = await withModelFallback((model, signal) =>
         ai.models.generateContent({
@@ -1269,21 +883,6 @@ Return ONLY a valid JSON object with these exact fields:
 ${JSON.stringify(skills, null, 2)}
 
 Compute overallReadinessPct (0-100), write a crisp executiveSummary (2-3 sentences), identify the top priorityGaps (skills where score < benchmark, or areas needing polish) with concrete actionPlan and realistic estimatedWeeks, and provide 3 quickWins for this week.`;
-
-      if (hasNvidiaProvider()) {
-        const nvidiaPrompt = `${prompt}
-
-Return ONLY a valid JSON object with these exact fields:
-{
-  "overallReadinessPct": number (0-100 integer),
-  "executiveSummary": string,
-  "priorityGaps": [{ "skill": string, "gap": number, "actionPlan": string, "estimatedWeeks": number }],
-  "quickWins": string[]
-}`;
-        const parsed = await generateNvidiaJson(nvidiaPrompt, 'skill gap insights');
-        res.json(parsed);
-        return;
-      }
 
       const ai = getAiClient();
       const response = await withModelFallback((model, signal) =>

@@ -56,7 +56,7 @@ function AuthGate() {
           </p>
           <ol className="list-decimal pl-5 space-y-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             <li>Open your hosting dashboard → <strong>Environment variables</strong>.</li>
-            <li>Add <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">VITE_FIREBASE_API_KEY</code> and <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">NVIDIA_API_KEY</code> (or <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">GEMINI_API_KEY</code>).</li>
+            <li>Add <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">VITE_FIREBASE_API_KEY</code> and <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">GEMINI_API_KEY</code>.</li>
             <li>Trigger a fresh deploy with cache cleared so the frontend bundle receives the key.</li>
             <li>Add this site domain to Firebase Authentication → Authorized domains.</li>
           </ol>
