@@ -37,8 +37,8 @@ interface FirebaseAppletConfig {
 
 const configModules = import.meta.glob<
   { default?: Partial<FirebaseAppletConfig> } & Partial<FirebaseAppletConfig>
->('../../firebase-applet-config.json', { eager: true });
-const rawConfigModule = configModules['../../firebase-applet-config.json'];
+>('../../../firebase-applet-config.json', { eager: true });
+const rawConfigModule = configModules['../../../firebase-applet-config.json'];
 const localConfig: Partial<FirebaseAppletConfig> =
   rawConfigModule?.default ?? rawConfigModule ?? {};
 

@@ -36,17 +36,23 @@ Using Google's Gemini AI, CareerPilot aims to make career planning smarter, more
 ```text
 career-coach-/
 │
-├── src/                   # Application source code
+├── frontend/
+│   ├── src/               # React frontend source code
+│   ├── index.html
+│   ├── tsconfig.json
+│   └── vite.config.ts
+├── backend/
+│   ├── netlify/functions/ # Serverless API wrapper
+│   ├── server-app.ts      # Express API routes & Gemini integration
+│   ├── server.ts          # Express + Vite server
+│   └── tsconfig.json
 ├── .env.example           # Environment configuration example
 ├── firestore.rules        # Firestore security rules
-├── firebase-applet-config.json
 ├── firebase-blueprint.json
-├── security_spec.md       # Security specifications
-├── server.ts              # Backend server
-├── index.html
+├── netlify.toml
 ├── package.json
-├── tsconfig.json
-└── vite.config.ts
+├── server.ts              # Root server entrypoint
+└── tsconfig.json
 ```
 
 ## ⚙️ Getting Started
